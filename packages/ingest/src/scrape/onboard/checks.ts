@@ -37,8 +37,9 @@ function fraction(percent: string): Decimal | null {
  */
 export function apyRateFailures(
   products: readonly Rated[],
-  compounding: keyof typeof PERIODS,
+  compounding: keyof typeof PERIODS | null,
 ): string[] {
+  if (compounding === null) return [];
   const n = PERIODS[compounding];
   return products.flatMap((p) => {
     if (p.ratePercent === '') return [];

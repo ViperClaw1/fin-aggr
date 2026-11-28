@@ -26,17 +26,25 @@ export interface HtmlTableConfig {
   columns: { term: number; apy: number };
   /** Group 1 is the APY percent, e.g. `^(\d+(?:\.\d+)?)% APY\b`. */
   apy: string;
-  page: {
+  page: FactPatterns & {
     /** Groups 1–3 are month, day, year. */
     asOf: string;
-    /** Group 1 is whole dollars, commas allowed. */
-    minDollars: string;
-    compounding: { pattern: string; value: 'daily' | 'monthly' };
-    /** Group 1 is the day count. The first band whose `maxTermMonths` covers the term wins. */
-    penalties: { maxTermMonths: number | null; pattern: string }[];
     /** When the pattern matches, the eligibility rule carries this label. */
     eligibility?: { pattern: string; label: string };
   };
+  /**
+   * ADR-028: the Truth in Savings PDF. Its patterns run on the PDF text. Each of minDollars,
+   * compounding and penalties must come from the page or the PDF; from both, they must agree.
+   */
+  pdf?: FactPatterns & { url: string };
+}
+
+interface FactPatterns {
+  /** Group 1 is whole dollars, commas allowed. */
+  minDollars?: string;
+  compounding?: { pattern: string; value: 'daily' | 'monthly' };
+  /** Group 1 is the day count. The first band whose `maxTermMonths` covers the term wins. */
+  penalties?: { maxTermMonths: number | null; pattern: string }[];
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -62,6 +70,27 @@ const isMonths = (value: unknown): boolean =>
   value === null ||
   (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 600);
 
+const FACTS = ['minDollars', 'compounding', 'penalties'] as const;
+
+/** Fact patterns of one source: each present one well formed. */
+function patternsValid(source: unknown): boolean {
+  const min = field(source, 'minDollars');
+  const compounding = field(source, 'compounding');
+  const bands = field(source, 'penalties');
+  return (
+    (min === undefined || compiles(min)) &&
+    (compounding === undefined ||
+      (compiles(field(compounding, 'pattern')) &&
+        oneOf(field(compounding, 'value'), ['daily', 'monthly']))) &&
+    (bands === undefined ||
+      (Array.isArray(bands) &&
+        bands.length > 0 &&
+        bands.every(
+          (band) => compiles(field(band, 'pattern')) && isMonths(field(band, 'maxTermMonths')),
+        )))
+  );
+}
+
 /** Each check is one field, so a failing config names nothing and runs nothing. */
 const CONFIG_CHECKS: readonly ((c: unknown) => boolean)[] = [
   (c) => field(c, 'kind') === 'html_table',
@@ -74,20 +103,22 @@ const CONFIG_CHECKS: readonly ((c: unknown) => boolean)[] = [
   (c) => isText(field(c, 'caption')) && field(c, 'caption') !== '',
   (c) => isIndex(field(field(c, 'columns'), 'term')) && isIndex(field(field(c, 'columns'), 'apy')),
   (c) => compiles(field(c, 'apy')),
-  (c) =>
-    compiles(field(field(c, 'page'), 'asOf')) && compiles(field(field(c, 'page'), 'minDollars')),
-  (c) => compiles(field(field(field(c, 'page'), 'compounding'), 'pattern')),
-  (c) => oneOf(field(field(field(c, 'page'), 'compounding'), 'value'), ['daily', 'monthly']),
+  (c) => compiles(field(field(c, 'page'), 'asOf')),
+  (c) => patternsValid(field(c, 'page')),
   (c) => {
-    const bands = field(field(c, 'page'), 'penalties');
+    const pdf = field(c, 'pdf');
     return (
-      Array.isArray(bands) &&
-      bands.length > 0 &&
-      bands.every(
-        (band) => compiles(field(band, 'pattern')) && isMonths(field(band, 'maxTermMonths')),
-      )
+      pdf === undefined ||
+      (isText(field(pdf, 'url')) &&
+        String(field(pdf, 'url')).startsWith('https://') &&
+        patternsValid(pdf))
     );
   },
+  (c) =>
+    FACTS.every(
+      (fact) =>
+        field(field(c, 'page'), fact) !== undefined || field(field(c, 'pdf'), fact) !== undefined,
+    ),
   (c) => {
     const rule = field(field(c, 'page'), 'eligibility');
     return rule === undefined || (compiles(field(rule, 'pattern')) && isText(field(rule, 'label')));
@@ -115,35 +146,103 @@ function digits(raw: string): number {
   return value;
 }
 
+interface Band {
+  maxTermMonths: number | null;
+  days: number;
+  quote: string;
+}
+
+interface SourceFacts {
+  minDollars?: string;
+  compounding?: 'daily' | 'monthly';
+  penalties?: Band[];
+}
+
 interface PageFacts {
   asOf: string;
   minDollars: string;
-  penalties: { maxTermMonths: number | null; days: number; quote: string }[];
+  compounding: 'daily' | 'monthly';
+  penalties: Band[];
 }
 
-/** Every page fact or none: a missing sentence is not a guessed value. */
-function pageFacts(config: HtmlTableConfig, text: string): PageFacts | null {
-  const date = re(config.page.asOf).exec(text);
-  const min = re(config.page.minDollars).exec(text);
-  if (date === null || min === null || !re(config.page.compounding.pattern).test(text)) return null;
-  const penalties = [];
-  for (const band of config.page.penalties) {
+/** `undefined`: no pattern. `null`: the pattern did not match. */
+function readMin(pattern: string | undefined, text: string): string | null | undefined {
+  if (pattern === undefined) return undefined;
+  const min = re(pattern).exec(text);
+  return min === null ? null : (min[1] ?? '').replaceAll(',', '');
+}
+
+function readBands(patterns: FactPatterns['penalties'], text: string): Band[] | null | undefined {
+  if (patterns === undefined) return undefined;
+  const bands: Band[] = [];
+  for (const band of patterns) {
     const match = re(band.pattern).exec(text);
     const days = match?.[1];
     if (match === null || days === undefined) return null;
-    penalties.push({ maxTermMonths: band.maxTermMonths, days: digits(days), quote: match[0] });
+    bands.push({ maxTermMonths: band.maxTermMonths, days: digits(days), quote: match[0] });
   }
-  const [month, day, year] = [date[1] ?? '', date[2] ?? '', date[3] ?? ''];
+  return bands;
+}
+
+/** Every pattern of one source or none: a missing sentence is not a guessed value. */
+function readSource(patterns: FactPatterns | undefined, text: string | null): SourceFacts | null {
+  if (patterns === undefined) return {};
+  if (text === null) return null;
+  const minDollars = readMin(patterns.minDollars, text);
+  const penalties = readBands(patterns.penalties, text);
+  const compounding = patterns.compounding;
+  if (minDollars === null || penalties === null) return null;
+  if (compounding !== undefined && !re(compounding.pattern).test(text)) return null;
   return {
-    asOf: `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
-    minDollars: (min[1] ?? '').replaceAll(',', ''),
-    penalties,
+    ...(minDollars === undefined ? {} : { minDollars }),
+    ...(penalties === undefined ? {} : { penalties }),
+    ...(compounding === undefined ? {} : { compounding: compounding.value }),
   };
 }
 
-export function extractTableOffers(config: HtmlTableConfig, html: string): HtmlOffer[] {
+const KEYS: Record<(typeof FACTS)[number], (facts: SourceFacts) => string | undefined> = {
+  minDollars: (f) => f.minDollars,
+  compounding: (f) => f.compounding,
+  penalties: (f) =>
+    f.penalties?.map((b) => `${String(b.maxTermMonths)}:${String(b.days)}`).join(','),
+};
+
+interface Facts {
+  facts: PageFacts | null;
+  /** ADR-028 check 6: facts the page and the PDF both state with different values. */
+  mismatches: string[];
+}
+
+function readFacts(config: HtmlTableConfig, text: string, pdf: string | null): Facts {
+  const date = re(config.page.asOf).exec(text);
+  const page = readSource(config.page, text);
+  const doc = readSource(config.pdf, pdf);
+  if (date === null || page === null || doc === null) return { facts: null, mismatches: [] };
+  const mismatches = FACTS.filter((fact) => {
+    const [a, b] = [KEYS[fact](page), KEYS[fact](doc)];
+    return a !== undefined && b !== undefined && a !== b;
+  }).map((fact) => `pdf_differs_from_page:${fact}`);
+  const merged = { ...doc, ...page };
+  const { minDollars, compounding, penalties } = merged;
+  if (mismatches.length > 0 || minDollars === undefined) return { facts: null, mismatches };
+  if (compounding === undefined || penalties === undefined) return { facts: null, mismatches };
+  const [month, day, year] = [date[1] ?? '', date[2] ?? '', date[3] ?? ''];
+  const asOf = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  return { facts: { asOf, minDollars, compounding, penalties }, mismatches };
+}
+
+/** ADR-028 check 6 for a review row: empty when the page and the PDF agree. */
+export function pdfMismatches(config: HtmlTableConfig, html: string, pdf: string | null): string[] {
+  return readFacts(config, flat(cheerio.load(html)('body').text()), pdf).mismatches;
+}
+
+export function extractTableOffers(
+  config: HtmlTableConfig,
+  html: string,
+  pdf: string | null = null,
+): HtmlOffer[] {
   const page = cheerio.load(html);
-  const facts = pageFacts(config, flat(page('body').text()));
+  const { facts } = readFacts(config, flat(page('body').text()), pdf);
   if (facts === null) return [];
   const apy = re(config.apy);
   const offers: HtmlOffer[] = [];
@@ -169,7 +268,7 @@ export function extractTableOffers(config: HtmlTableConfig, html: string): HtmlO
         apyPercent: rate[1] ?? '',
         asOf: facts.asOf,
         minDollars: facts.minDollars,
-        compounding: config.page.compounding.value,
+        compounding: facts.compounding,
         penaltyDays: band.days,
         quote: band.quote,
       });
@@ -183,10 +282,15 @@ function eligibilityOf(config: HtmlTableConfig, text: string): Rule {
   return { op: 'and', args: [], label: rule.label };
 }
 
-export function readTableConfig(config: HtmlTableConfig, html: string): BankExtract {
+/** `pdf` is the Truth in Savings text (ADR-028); null when the config has no PDF. */
+export function readTableConfig(
+  config: HtmlTableConfig,
+  html: string,
+  pdf: string | null = null,
+): BankExtract {
   const text = flat(cheerio.load(html)('body').text());
   return {
-    products: extractTableOffers(config, html).map((offer) =>
+    products: extractTableOffers(config, html, pdf).map((offer) =>
       htmlOfferToProduct({
         offer,
         institutionId: config.institutionId,

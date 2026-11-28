@@ -267,7 +267,11 @@ export async function proposeAdapter(input: {
     failures: [
       ...checkProposal(config, answer.products, input.html),
       ...twin,
-      ...apyRateFailures(answer.products, config.page.compounding.value),
+      // A config without compounding is already `config_invalid`; check 5 needs it.
+      ...apyRateFailures(
+        answer.products,
+        (config.page.compounding ?? config.pdf?.compounding)?.value ?? null,
+      ),
     ],
   };
 }

@@ -1,0 +1,30 @@
+# ADR-028: Truth in Savings PDFs in ingest
+
+- Status: accepted
+- Date: 2026-11-28 (accepted by the owner 2026-11-28)
+- Relates to: ADR-026 (bank onboarding factory, check 6), ADR-027 (onboarding model), ADR-020 (scrape rules 8.1, `raw`), ADR-018 (pdf.js on the site), ADR-014 (versions), plan 8.10
+
+## Context
+A product needs, per term, an early withdrawal penalty in days, a minimum opening deposit and the compounding frequency (contracts, ADR-026 checks). Many bank rate pages do not state them. On 2026-11-28 neither EverBank (`fdic:34775`) nor Bread (`fdic:57570`) states a day-count penalty or the compounding frequency on its rate page; both are in the bank's Truth in Savings disclosure (12 CFR 1030), usually a PDF. ADR-026 lists check 6 ("the PDF agrees with the page") as pending on this step. `packages/ingest` cannot read PDF text today.
+
+## Decision
+- Dependency: `pdfjs-dist` 6.4.299 in `@fa/ingest`, the version `apps/web` already pins (ADR-014), so the lockfile keeps one copy. Ingest uses the `legacy` Node build and reads text only: no worker, no canvas, no rendering.
+- PDF URL: the model proposes it during `ingest:onboard` from a link on the rate page. The link must be on the bank's registrable domain and be served as `application/pdf`. It is stored in the config as `pdf.url` and reviewed with the rest of the proposal; the first 10 institutions of a template stay human-approved (ADR-026 policy).
+- PDF facts are config patterns, the same rules as `html_table` page facts: each regular expression names the number it captures, so every value comes from a quote. The `html_table` config gains an optional `pdf` block with `url` and the patterns `minDollars`, `compounding`, `penalties`. Each fact must come from the page or the PDF. The model proposes the patterns with verbatim quotes, and ADR-026 checks 1–4 run on the PDF text as they do on the page.
+- Check 6: a fact read from both the page and the PDF must have the same value. A mismatch reads no products for the bank and sends it to review.
+- Storage: every new PDF hash is a snapshot in the private `raw` bucket and a `documents` row.
+- Fetch: only through `createScrapeSession` with the 8.1 rules: robots.txt, 10 s per registrable domain, the overnight window, conditional headers. On `304` the text and hash come from the last stored snapshot. The nightly run makes no model call.
+
+## Alternatives considered
+- Owner types the PDF URL (`--pdf`): every bank costs a person's search; the model already reads the page, and review catches a wrong link.
+- The model reads the PDF every night: a model call per bank per night, non-deterministic, against ADR-026 ("the nightly run makes no model call").
+- `pdf-parse` or another PDF library: a second PDF stack next to pdf.js, which the site already uses for citations (ADR-018); character positions from pdf.js also serve the highlight debt.
+- A data license instead of PDFs: still open with the owner (8.10); it covers the tail, not banks where a quote from the bank's own document is the point.
+
+## Consequences
+- `@fa/ingest` gains `pdfjs-dist`; the lockfile changes. depcruise: the site still never imports `packages/ingest`.
+- `html_table` configs and `adapter_configs` rows may carry `pdf`; `asHtmlTableConfig` validates it. A bank whose page states every fact keeps working without it.
+- Each bank with a PDF costs one more request per night, paced like any other on its domain; on `304` it costs no download.
+- The onboarding prompt and schema change (new prompt version on every proposal).
+- New review reasons: `pdf_differs_from_page:<fact>`, and the existing quote checks on PDF quotes.
+- `bank-pdf-hashes` becomes ready when the nightly run stores PDF hashes.
