@@ -53,7 +53,7 @@ interface ModelAnswer {
 }
 
 /** The PDF the onboarding read, for its snapshot in `raw` (ADR-028). */
-export interface FetchedPdf {
+interface FetchedPdf {
   url: string;
   bytes: Uint8Array;
   text: string;
