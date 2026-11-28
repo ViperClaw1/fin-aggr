@@ -124,13 +124,19 @@ export async function stopTemplate(sql: Sql, template: string, reviewId: number)
 
 export async function insertProposal(
   sql: Sql,
-  input: { institutionId: string; snapshotId: number; proposal: Proposal; template: string },
+  input: {
+    institutionId: string;
+    snapshotId: number;
+    pdfSnapshotId: number | null;
+    proposal: Proposal;
+    template: string;
+  },
 ): Promise<number> {
   const { proposal } = input;
   const result = await sql.query(
     `insert into adapter_configs (institution_id, kind, config, snapshot_id, model,
-       prompt_version, input_tokens, output_tokens, failures, template)
-     values ($1, 'html_table', $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+       prompt_version, input_tokens, output_tokens, failures, template, pdf_snapshot_id)
+     values ($1, 'html_table', $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
     [
       input.institutionId,
       JSON.stringify(proposal.config ?? {}),
@@ -141,6 +147,7 @@ export async function insertProposal(
       proposal.usage.outputTokens,
       proposal.failures,
       input.template,
+      input.pdfSnapshotId,
     ],
   );
   return integerId(result.rows[0]?.['id']);

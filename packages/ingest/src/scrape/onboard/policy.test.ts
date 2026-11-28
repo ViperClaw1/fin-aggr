@@ -94,6 +94,7 @@ const proposal: Proposal = {
   products: [],
   failures: [],
   usage: { inputTokens: 0, outputTokens: 0 },
+  pdf: null,
 };
 
 const input = {

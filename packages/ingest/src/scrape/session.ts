@@ -1,5 +1,6 @@
 import robotsParser from 'robots-parser';
 import { isHeadersOverflow } from '../network';
+import { createPacer } from './pacing';
 import {
   assertPublicPage,
   blockReason,
@@ -8,7 +9,6 @@ import {
   formatManual,
   isOvernight,
   optOutLate,
-  SCRAPE_GAP_MS,
   scrapeRequestHeaders,
   scrapeUserAgent,
   shortQuote,
@@ -33,10 +33,19 @@ export interface PageRequest {
   optOutAppliedAt?: string;
   /** Public request headers. Cookie and Authorization are refused. */
   headers?: Readonly<Record<string, string>>;
+  /** A Truth in Savings PDF (ADR-028) asks for `application/pdf`; a page for HTML or JSON. */
+  document?: 'pdf';
 }
 
 export type PageResult =
-  | { kind: 'ok'; url: string; body: Uint8Array; status: 200 }
+  | {
+      kind: 'ok';
+      url: string;
+      body: Uint8Array;
+      status: 200;
+      /** Media type without parameters, lower case (`application/pdf`). */
+      contentType?: string;
+    }
   | { kind: 'not_modified'; url: string }
   | { kind: 'missing' }
   | { kind: 'manual'; reason: ManualReason }
@@ -73,9 +82,7 @@ type RobotsState =
 interface Session {
   userAgent: string;
   deps: ScrapeDeps;
-  lastSent: Map<string, string>;
-  /** Tail of the send queue per registrable domain. */
-  turns: Map<string, Promise<void>>;
+  pause: (domain: string) => Promise<void>;
   loads: Map<string, Load>;
   robots: Map<string, Promise<RobotsState>>;
   validators: Map<string, Validators>;
@@ -93,8 +100,7 @@ export function createScrapeSession(mailbox: string | undefined, deps: ScrapeDep
   const session: Session = {
     userAgent: scrapeUserAgent(mailbox),
     deps,
-    lastSent: new Map(),
-    turns: new Map(),
+    pause: createPacer(deps),
     loads: new Map(),
     robots: new Map(),
     validators: new Map(),
@@ -122,7 +128,8 @@ async function readPage(session: Session, target: PageRequest): Promise<PageResu
   }
   if (!isOvernight(session.deps.now(), target.timeZone)) return { kind: 'outside_window' };
   try {
-    return await follow(session, { sourceId: target.sourceId, headers }, page, 0);
+    const accept = target.document === 'pdf' ? 'application/pdf' : 'text/html, application/json';
+    return await follow(session, { sourceId: target.sourceId, headers, accept }, page, 0);
   } catch (error) {
     if (error instanceof HeadersOverflow) return stop(session, target.sourceId, 'headers_overflow');
     throw error;
@@ -144,41 +151,6 @@ async function stop(session: Session, sourceId: string, reason: ManualReason): P
   return { kind: 'manual', reason };
 }
 
-/**
- * Banks run in parallel (ADR-026, 8.8), so two of them may reach one domain at once. Sends to a
- * domain queue on a promise chain: each waits for the previous send to that domain, then the gap.
- */
-async function pause(session: Session, domain: string): Promise<void> {
-  const previous = session.turns.get(domain) ?? Promise.resolve();
-  let release = (): void => undefined;
-  const mine = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  session.turns.set(
-    domain,
-    previous.then(() => mine),
-  );
-  await previous;
-  try {
-    await gap(session, domain);
-  } finally {
-    release();
-  }
-}
-
-async function gap(session: Session, domain: string): Promise<void> {
-  const last = session.lastSent.get(domain);
-  if (last !== undefined) {
-    const wait = Date.parse(last) + SCRAPE_GAP_MS - Date.parse(session.deps.now());
-    if (wait > 0) await session.deps.sleep(wait);
-  }
-  const sent = session.deps.now();
-  if (last !== undefined && Date.parse(sent) < Date.parse(last) + SCRAPE_GAP_MS) {
-    throw new Error('scrape clock did not advance');
-  }
-  session.lastSent.set(domain, sent);
-}
-
 interface Outbound {
   domain: string;
   url: string;
@@ -190,10 +162,11 @@ interface Outbound {
 interface PageRead {
   sourceId: string;
   headers: Record<string, string>;
+  accept: string;
 }
 
 async function send(session: Session, input: Outbound): Promise<Fetched> {
-  await pause(session, input.domain);
+  await session.pause(input.domain);
   let response: Response;
   try {
     response = await session.deps.fetch(input.url, {
@@ -299,7 +272,14 @@ async function interpret(
   if (fetched.status === 304) return { kind: 'not_modified', url };
   if (fetched.status === 200) {
     remember(session, url, fetched.headers);
-    return { kind: 'ok', url, body: fetched.body, status: 200 };
+    const type = fetched.headers.get('content-type');
+    return {
+      kind: 'ok',
+      url,
+      body: fetched.body,
+      status: 200,
+      ...(type === null ? {} : { contentType: type.split(';')[0]?.trim().toLowerCase() ?? '' }),
+    };
   }
   if (fetched.status === 404) return { kind: 'missing' };
   throw new Error(`scrape http ${String(fetched.status)}`);
@@ -319,7 +299,7 @@ async function follow(
     domain: page.domain,
     url: page.href,
     extra: conditional(session, page.href),
-    accept: 'text/html, application/json',
+    accept: read.accept,
     headers: read.headers,
   });
   if (!REDIRECT.has(fetched.status)) return interpret(session, read.sourceId, page.href, fetched);

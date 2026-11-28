@@ -22,6 +22,7 @@ import { stateTimeZone } from '../registry';
 import { assertPublicPage } from '../rules';
 import { createScrapeSession } from '../session';
 import { nationalOutliers } from './checks';
+import { sessionPdfFetch } from './fetch-pdf';
 import { publicationHolds } from './policy';
 import { proposeAdapter, type Bank, type Proposal } from './propose';
 
@@ -95,8 +96,8 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<vo
     timeZone: bank.timeZone,
     excluded: false,
   });
-  session.flushLoad();
   if (page.kind !== 'ok') {
+    session.flushLoad();
     out(`onboard ${institutionId} held reason=${page.kind === 'manual' ? page.reason : page.kind}`);
     return;
   }
@@ -106,14 +107,27 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<vo
     bytes: page.body,
   });
   const client = new Anthropic();
+  const html = new TextDecoder().decode(page.body);
   const proposal = await proposeAdapter({
     create: (params) => client.beta.messages.create(params),
     bank,
-    html: new TextDecoder().decode(page.body),
+    html,
+    fetchPdf: sessionPdfFetch(session, bank, sourceId),
   });
-  const html = new TextDecoder().decode(page.body);
+  session.flushLoad();
+  // ADR-028: the PDF the proposal read is kept in `raw`, next to the page.
+  const pdfSnapshotId =
+    proposal.pdf === null
+      ? null
+      : (
+          await saveInstitutionSnapshot(env, {
+            sourceId,
+            sha256: sha256Hex(proposal.pdf.bytes),
+            bytes: proposal.pdf.bytes,
+          })
+        ).snapshotId;
   const outcome = await withClient(databaseUrl(env), (sql) =>
-    storeProposal(sql, { institutionId, sourceId, snapshotId, proposal, html }),
+    storeProposal(sql, { institutionId, sourceId, snapshotId, pdfSnapshotId, proposal, html }),
   );
   out(
     `onboard ${institutionId} ${outcome} products=${String(proposal.products.length)} failures=${proposal.failures.length === 0 ? 'none' : proposal.failures.join(',')} tokens_in=${String(proposal.usage.inputTokens)} tokens_out=${String(proposal.usage.outputTokens)}`,
@@ -130,12 +144,15 @@ export async function storeProposal(
     institutionId: string;
     sourceId: string;
     snapshotId: number;
+    /** The Truth in Savings PDF snapshot (ADR-028), or null. */
+    pdfSnapshotId?: number | null;
     proposal: Proposal;
     html: string;
     now?: () => string;
   },
 ): Promise<string> {
   const { institutionId, sourceId, snapshotId } = input;
+  const pdfSnapshotId = input.pdfSnapshotId ?? null;
   const now = input.now ?? (() => new Date().toISOString());
   // ADR-026 check 7 needs the current national rates, so it runs here, next to the database.
   const outliers =
@@ -152,7 +169,13 @@ export async function storeProposal(
     failures: proposal.failures,
     ...(await templateState(sql, template)),
   });
-  const id = await insertProposal(sql, { institutionId, snapshotId, proposal, template });
+  const id = await insertProposal(sql, {
+    institutionId,
+    snapshotId,
+    pdfSnapshotId,
+    proposal,
+    template,
+  });
   if (holds.length > 0 || proposal.config === null) {
     const queued = await enqueueReview(sql, {
       sourceId,
@@ -162,7 +185,8 @@ export async function storeProposal(
     });
     return `review=${String(queued.queueId)} template=${template}`;
   }
-  const productIds = readTableConfig(proposal.config, input.html).products.map((p) => p.id);
+  const pdf = proposal.pdf?.text ?? null;
+  const productIds = readTableConfig(proposal.config, input.html, pdf).products.map((p) => p.id);
   const decidedAt = now();
   await withTransaction(sql, async (tx) => {
     await activateProposal(tx, { id, login: AUTOMATED, decidedAt });
