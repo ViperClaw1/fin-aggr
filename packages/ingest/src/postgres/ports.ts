@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import type { Institution as InstitutionRow } from '@fa/contracts';
 import { revalidateDomain } from '../revalidate';
 import { databaseUrl, withClient } from '../db';
@@ -6,8 +5,7 @@ import type { Sql } from '../decisions';
 import { upstreamStreak } from '../failure';
 import { commentOnIssue, createReviewIssue, openIssueNumber } from '../github';
 import type { PipelinePorts } from '../pipeline';
-import { SIGNED_URL_SECONDS } from '../policy';
-import { RAW_BUCKET } from '../scrape/rules';
+import { downloadRawSnapshot, signedRawUrl, uploadRaw } from './raw';
 import type { ParYieldPoint } from '../treasury/par-yield';
 import type { CallReport } from '../fdic/financials';
 import {
@@ -45,28 +43,7 @@ export async function loadInstitutionIds(env: NodeJS.ProcessEnv): Promise<Set<st
   return withClient(databaseUrl(env), currentInstitutionIds);
 }
 
-function storageClient(env: NodeJS.ProcessEnv) {
-  const url = env['SUPABASE_URL']?.trim() ?? '';
-  const key = env['SUPABASE_SECRET_KEY']?.trim() ?? '';
-  if (url === '' || key === '') throw new Error('SUPABASE_URL or SUPABASE_SECRET_KEY is missing');
-  return createClient(url, key, { auth: { persistSession: false } });
-}
-
-async function uploadRaw(env: NodeJS.ProcessEnv, path: string, bytes: Uint8Array): Promise<void> {
-  const uploaded = await storageClient(env)
-    .storage.from(RAW_BUCKET)
-    .upload(path, Buffer.from(bytes), { contentType: 'application/json', upsert: true });
-  if (uploaded.error !== null) throw new Error('raw snapshot upload failed');
-}
-
-export async function downloadRawSnapshot(
-  env: NodeJS.ProcessEnv,
-  bucketPath: string,
-): Promise<Uint8Array> {
-  const downloaded = await storageClient(env).storage.from(RAW_BUCKET).download(bucketPath);
-  if (downloaded.error !== null) throw new Error('raw snapshot download failed');
-  return new Uint8Array(await downloaded.data.arrayBuffer());
-}
+export { downloadRawSnapshot };
 
 export async function previousSnapshotBytes(
   env: NodeJS.ProcessEnv,
@@ -82,14 +59,6 @@ export async function previousSnapshotBytes(
   });
   if (path === null) return null;
   return downloadRawSnapshot(env, path);
-}
-
-async function signedRawUrl(env: NodeJS.ProcessEnv, path: string): Promise<string> {
-  const signed = await storageClient(env)
-    .storage.from(RAW_BUCKET)
-    .createSignedUrl(path, SIGNED_URL_SECONDS);
-  if (signed.error !== null) throw new Error('signed url failed');
-  return signed.data.signedUrl;
 }
 
 function reviewToken(env: NodeJS.ProcessEnv): string {

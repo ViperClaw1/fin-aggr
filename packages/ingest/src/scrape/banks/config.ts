@@ -289,7 +289,9 @@ export function readTableConfig(
   pdf: string | null = null,
 ): BankExtract {
   const text = flat(cheerio.load(html)('body').text());
+  const mismatches = readFacts(config, text, pdf).mismatches;
   return {
+    ...(mismatches.length === 0 ? {} : { blocked: mismatches.join(' ') }),
     products: extractTableOffers(config, html, pdf).map((offer) =>
       htmlOfferToProduct({
         offer,

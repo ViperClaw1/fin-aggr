@@ -8,7 +8,7 @@ import { verifiedBy, type BankExtract } from './normalize';
 
 interface BankReader {
   institutionId: string;
-  read(text: string, retrievedDay: string): BankExtract;
+  read(text: string, retrievedDay: string, pdf: string | null): BankExtract;
 }
 
 const READERS = new Map<string, BankReader>([
@@ -16,7 +16,7 @@ const READERS = new Map<string, BankReader>([
   [amexAdapter.sourceId, { institutionId: amexAdapter.institutionId, read: readAmex }],
   ...CONFIG_BANKS.map((config): [string, BankReader] => [
     `bank:${config.institutionId}`,
-    { institutionId: config.institutionId, read: (t) => readTableConfig(config, t) },
+    { institutionId: config.institutionId, read: (t, _, pdf) => readTableConfig(config, t, pdf) },
   ]),
 ]);
 
@@ -26,7 +26,10 @@ function bankReader(sourceId: string, active: readonly HtmlTableConfig[]): BankR
   if (reader !== undefined) return reader;
   const config = active.find((row) => `bank:${row.institutionId}` === sourceId);
   if (config === undefined) throw new Error(`no bank adapter for ${sourceId}`);
-  return { institutionId: config.institutionId, read: (t) => readTableConfig(config, t) };
+  return {
+    institutionId: config.institutionId,
+    read: (t, _, pdf) => readTableConfig(config, t, pdf),
+  };
 }
 
 /**
@@ -38,13 +41,19 @@ export function approvedBankRows(input: {
   sourceId: string;
   reason: string;
   snapshot: Uint8Array;
+  /** Text of the bank's PDF snapshot at the time of `snapshot` (ADR-028), or null. */
+  pdf: string | null;
   retrievedDay: string;
   bankVerifiedAt: string;
   activeConfigs: readonly HtmlTableConfig[];
 }): { institutionId: string; rows: Product[]; snapshotIds: string[] } {
   const reader = bankReader(input.sourceId, input.activeConfigs);
   const ids = new Set(reviewedProductIds(input.sourceId, input.reason));
-  const extract = reader.read(new TextDecoder().decode(input.snapshot), input.retrievedDay);
+  const extract = reader.read(
+    new TextDecoder().decode(input.snapshot),
+    input.retrievedDay,
+    input.pdf,
+  );
   const rows = extract.products
     .filter((row) => ids.has(row.id))
     .map((row) => verifiedBy(row, input.bankVerifiedAt));

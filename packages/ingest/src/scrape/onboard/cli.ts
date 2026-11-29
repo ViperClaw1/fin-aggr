@@ -17,6 +17,7 @@ import { upsertBankSources } from '../../postgres/banks';
 import { previousNationalRates } from '../../postgres/national';
 import { readTableConfig } from '../banks/config';
 import { saveInstitutionSnapshot } from '../../postgres/ports';
+import { savePdfSnapshot } from '../../postgres/pdf-snapshots';
 import { scrapeFetch } from '../http';
 import { stateTimeZone } from '../registry';
 import { assertPublicPage } from '../rules';
@@ -120,10 +121,10 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<vo
     proposal.pdf === null
       ? null
       : (
-          await saveInstitutionSnapshot(env, {
+          await savePdfSnapshot(env, {
             sourceId,
-            sha256: sha256Hex(proposal.pdf.bytes),
             bytes: proposal.pdf.bytes,
+            validators: { etag: null, modified: null },
           })
         ).snapshotId;
   const outcome = await withClient(databaseUrl(env), (sql) =>

@@ -34,12 +34,26 @@ export async function latestSnapshotHash(sql: Sql, sourceId: string): Promise<st
 
 export async function insertSnapshot(
   sql: Sql,
-  input: { sourceId: string; sha256: string; bucketPath: string; bytes: number },
+  input: {
+    sourceId: string;
+    sha256: string;
+    bucketPath: string;
+    bytes: number;
+    etag?: string | null;
+    modified?: string | null;
+  },
 ): Promise<number> {
   const result = await sql.query(
-    `insert into raw_snapshots (source_id, sha256, bucket_path, bytes)
-     values ($1, $2, $3, $4) returning id`,
-    [input.sourceId, input.sha256, input.bucketPath, input.bytes],
+    `insert into raw_snapshots (source_id, sha256, bucket_path, bytes, etag, last_modified)
+     values ($1, $2, $3, $4, $5, $6) returning id`,
+    [
+      input.sourceId,
+      input.sha256,
+      input.bucketPath,
+      input.bytes,
+      input.etag ?? null,
+      input.modified ?? null,
+    ],
   );
   return integerId(result.rows[0]?.['id']);
 }

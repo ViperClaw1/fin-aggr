@@ -14,6 +14,8 @@ import {
   sampleTemplateOf,
 } from './postgres/adapter-configs';
 import { downloadRawSnapshot } from './postgres/ports';
+import { latestPdfSnapshot } from './postgres/pdf-snapshots';
+import { pdfText } from './scrape/pdf';
 import { revalidateDomain } from './revalidate';
 import { approvedBankRows } from './scrape/banks/approved';
 
@@ -132,10 +134,13 @@ async function bankPublishFor(
     return null;
   }
   const snapshot = await snapshotOf(sql, row.snapshot_id);
+  // ADR-028: the PDF the night read with this page; a bank without one reads the page alone.
+  const pdfSnapshot = await latestPdfSnapshot(sql, row.source_id, row.snapshot_id);
   const approved = approvedBankRows({
     sourceId: row.source_id,
     reason: row.reason,
     snapshot: await deps.snapshot(snapshot.path),
+    pdf: pdfSnapshot === null ? null : await pdfText(await deps.snapshot(pdfSnapshot.bucketPath)),
     retrievedDay: snapshot.day,
     bankVerifiedAt: confirmation.verifiedAt,
     activeConfigs: await activeConfigs(sql, warn),

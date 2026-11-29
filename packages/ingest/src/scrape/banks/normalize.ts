@@ -15,6 +15,8 @@ import type { HtmlOffer } from './offer';
 export interface BankExtract {
   products: readonly ProductRow[];
   extra: readonly { key: string; reasons: string[] }[];
+  /** Nothing publishes and the bank goes to review with this reason (ADR-028 check 6). */
+  blocked?: string;
 }
 
 /** The rates page does not state who may open the account. A person confirms this on first connect. */

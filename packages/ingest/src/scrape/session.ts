@@ -35,6 +35,8 @@ export interface PageRequest {
   headers?: Readonly<Record<string, string>>;
   /** A Truth in Savings PDF (ADR-028) asks for `application/pdf`; a page for HTML or JSON. */
   document?: 'pdf';
+  /** Validators of the stored snapshot, used when this session has none of its own yet. */
+  validators?: Validators;
 }
 
 export type PageResult =
@@ -45,6 +47,8 @@ export type PageResult =
       status: 200;
       /** Media type without parameters, lower case (`application/pdf`). */
       contentType?: string;
+      /** Response validators, stored with the snapshot for the next night. */
+      validators?: Validators;
     }
   | { kind: 'not_modified'; url: string }
   | { kind: 'missing' }
@@ -71,7 +75,7 @@ interface Load {
   bytes: number;
 }
 
-interface Validators {
+export interface Validators {
   etag: string | null;
   modified: string | null;
 }
@@ -129,6 +133,9 @@ async function readPage(session: Session, target: PageRequest): Promise<PageResu
   if (!isOvernight(session.deps.now(), target.timeZone)) return { kind: 'outside_window' };
   try {
     const accept = target.document === 'pdf' ? 'application/pdf' : 'text/html, application/json';
+    if (target.validators !== undefined && !session.validators.has(page.href)) {
+      session.validators.set(page.href, target.validators);
+    }
     return await follow(session, { sourceId: target.sourceId, headers, accept }, page, 0);
   } catch (error) {
     if (error instanceof HeadersOverflow) return stop(session, target.sourceId, 'headers_overflow');
@@ -273,12 +280,15 @@ async function interpret(
   if (fetched.status === 200) {
     remember(session, url, fetched.headers);
     const type = fetched.headers.get('content-type');
+    const etag = fetched.headers.get('etag');
+    const modified = fetched.headers.get('last-modified');
     return {
       kind: 'ok',
       url,
       body: fetched.body,
       status: 200,
       ...(type === null ? {} : { contentType: type.split(';')[0]?.trim().toLowerCase() ?? '' }),
+      ...(etag === null && modified === null ? {} : { validators: { etag, modified } }),
     };
   }
   if (fetched.status === 404) return { kind: 'missing' };

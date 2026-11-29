@@ -10,6 +10,7 @@ import {
 } from '../rules';
 import { reviewBankProducts } from './review';
 import { verifiedBy, type BankConfirmation, type BankExtract } from './normalize';
+import type { PdfNight } from './pdf-night';
 
 export interface BankPorts {
   confirmation(): Promise<BankConfirmation>;
@@ -44,7 +45,10 @@ interface BankRun {
   request: PageRequest;
   institutionId: string;
   retrievedDay: string;
-  read: (text: string) => BankExtract;
+  /** `pdf` is the Truth in Savings text when the config has one (ADR-028). */
+  read: (text: string, pdf: string | null) => BankExtract;
+  /** ADR-028: fetched after the page, through the same session. */
+  pdf?: () => Promise<PdfNight>;
   ports: BankPorts;
   log: (line: string) => void;
   now(): string;
@@ -89,16 +93,15 @@ async function publishPage(input: BankRun, startedAt: string): Promise<void> {
     await noteIdle(input, page, startedAt);
     return;
   }
+  const pdf = await pdfOrHold(input, startedAt, page.body);
+  if (pdf === null) return;
   let extracted: BankExtract;
   try {
-    extracted = input.read(textOf(page.body));
+    extracted = input.read(textOf(page.body), pdf.text);
   } catch {
     await stopAdapter(input);
-    await writeJob(input, {
-      startedAt,
-      status: 'held',
-      rowCount: 0,
-      errors: [{ code: 'adapter' }],
+    await heldJob(input, startedAt, {
+      code: 'adapter',
       bytes: page.body.byteLength,
       requestCount: 1,
     });
@@ -125,7 +128,8 @@ async function publishPage(input: BankRun, startedAt: string): Promise<void> {
   const clean = confirmation.confirmed
     ? report.clean.map((row) => verifiedBy(row, confirmation.verifiedAt, confirmation.by))
     : report.clean;
-  const blocked = report.blocked ?? countGate(extracted.products.length, previous.length);
+  const blocked =
+    extracted.blocked ?? report.blocked ?? countGate(extracted.products.length, previous.length);
   const decision = decidePublish({
     kind: 'scrape',
     clean,
@@ -137,6 +141,28 @@ async function publishPage(input: BankRun, startedAt: string): Promise<void> {
     decision,
     heldIds: suspicious.map((row) => row.key),
   });
+}
+
+/** ADR-028: the PDF text, null without a PDF, or `held` after logging `pdf_<code>`. */
+async function pdfOrHold(
+  input: BankRun,
+  startedAt: string,
+  body: Uint8Array,
+): Promise<{ text: string | null } | null> {
+  const pdf = input.pdf === undefined ? { text: null } : await input.pdf();
+  if ('text' in pdf) return pdf;
+  input.log(holdLine(input, pdf.hold, startedAt));
+  await heldJob(input, startedAt, { code: pdf.hold, bytes: body.byteLength, requestCount: 2 });
+  return null;
+}
+
+async function heldJob(
+  input: BankRun,
+  startedAt: string,
+  job: { code: string; bytes: number; requestCount: number },
+): Promise<void> {
+  const { code, ...rest } = job;
+  await writeJob(input, { startedAt, status: 'held', rowCount: 0, errors: [{ code }], ...rest });
 }
 
 async function storeDecision(

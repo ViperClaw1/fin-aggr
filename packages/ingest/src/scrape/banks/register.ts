@@ -7,7 +7,14 @@ import {
   confirmedProductIds,
   previousBankProducts,
 } from '../../postgres/bank-products';
-import { finishJob, saveInstitutionSnapshot, sourceRequestedSince } from '../../postgres/ports';
+import {
+  downloadRawSnapshot,
+  finishJob,
+  saveInstitutionSnapshot,
+  sourceRequestedSince,
+} from '../../postgres/ports';
+import { latestPdfSnapshot, savePdfSnapshot } from '../../postgres/pdf-snapshots';
+import { readNightlyPdf, type PdfNightPorts } from './pdf-night';
 import { markSourceManualFromEnv } from '../../postgres/sources';
 import { upsertBankSources } from '../../postgres/banks';
 import { registerBank } from '../../schedule';
@@ -24,6 +31,8 @@ interface BankSpec {
   name: string;
   url: string;
   timeZone: string;
+  /** ADR-028: the config's Truth in Savings PDF. */
+  pdfUrl?: string;
 }
 
 function portsFor(env: NodeJS.ProcessEnv, spec: BankSpec): BankPorts {
@@ -73,6 +82,16 @@ async function ensureBank(env: NodeJS.ProcessEnv, spec: BankSpec): Promise<boole
   });
 }
 
+function pdfPorts(env: NodeJS.ProcessEnv, sourceId: string): PdfNightPorts {
+  return {
+    latest: () => withClient(databaseUrl(env), (sql) => latestPdfSnapshot(sql, sourceId)),
+    download: (path) => downloadRawSnapshot(env, path),
+    save: async (bytes, validators) => {
+      await savePdfSnapshot(env, { sourceId, bytes, validators });
+    },
+  };
+}
+
 function dayOf(iso: string): string {
   return iso.slice(0, 10);
 }
@@ -82,8 +101,9 @@ async function runHtmlBank(
   env: NodeJS.ProcessEnv,
   client: Parameters<typeof runBankPage>[0]['client'],
   spec: BankSpec,
-  read: (text: string) => ReturnType<typeof readAlly>,
+  read: (text: string, pdf: string | null) => ReturnType<typeof readAlly>,
 ): Promise<void> {
+  const { pdfUrl } = spec;
   const excluded = await ensureBank(env, spec);
   const now = () => new Date().toISOString();
   const retrievedDay = dayOf(now());
@@ -93,6 +113,19 @@ async function runHtmlBank(
     institutionId: spec.institutionId,
     retrievedDay,
     read,
+    ...(pdfUrl === undefined
+      ? {}
+      : {
+          pdf: () =>
+            readNightlyPdf({
+              client,
+              sourceId: spec.sourceId,
+              url: pdfUrl,
+              pageUrl: spec.url,
+              timeZone: spec.timeZone,
+              ports: pdfPorts(env, spec.sourceId),
+            }),
+        }),
     ports: portsFor(env, spec),
     log: writeStdout,
     now,
@@ -165,8 +198,9 @@ export function registerConfigBanks(configs: readonly HtmlTableConfig[]): void {
           name: config.bankName,
           url: config.url,
           timeZone: config.timeZone,
+          ...(config.pdf === undefined ? {} : { pdfUrl: config.pdf.url }),
         },
-        (html) => readTableConfig(config, html),
+        (html, pdf) => readTableConfig(config, html, pdf),
       ),
     );
   }

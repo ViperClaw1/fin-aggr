@@ -28,3 +28,11 @@ A product needs, per term, an early withdrawal penalty in days, a minimum openin
 - The onboarding prompt and schema change (new prompt version on every proposal).
 - New review reasons: `pdf_differs_from_page:<fact>`, and the existing quote checks on PDF quotes.
 - `bank-pdf-hashes` becomes ready when the nightly run stores PDF hashes.
+
+## Nightly path (2026-11-29)
+- `bank-rates` fetches `pdf.url` after the page, in the same session. The request carries the `ETag` / `Last-Modified` of the bank's last PDF snapshot (`raw_snapshots.etag`, `last_modified`, migration `20261129120000_snapshot_validators.sql`); `304` reads the text from that snapshot.
+- A new hash is a `.pdf` snapshot in `raw`; the same hash stores nothing.
+- A PDF failure holds the bank with `source <id> held reason=pdf_<code>` and commits nothing; a block also sets manual mode through the session (8.1). The prior version stays.
+- Check 6 at night: a mismatch reads no products and queues the bank with `pdf_differs_from_page:<fact>`.
+- Approve: the bank's PDF snapshot at or before the review row's page snapshot is read with it.
+- Not yet: a `documents` row per PDF. `documents` is a versioned domain (title, pages, publication), so it comes with showing the PDF on the site. `bank-pdf-hashes` stays `pending` until the owner decides to remove it; `bank-rates` now stores the hashes.

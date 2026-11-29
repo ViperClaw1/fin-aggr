@@ -64,6 +64,7 @@ function bankDb(
           ];
         }
         if (flat.includes('from bank_confirmations')) return [{ verified_at: '2026-11-16' }];
+        if (flat.includes('from raw_snapshots r')) return [];
         if (flat.includes('from raw_snapshots')) return [{ bucket_path: 'p', day: SNAPSHOT_DAY }];
         if (flat.startsWith('update review_queue')) return [{ id: 5 }];
         if (flat.startsWith('select is_mock')) return [{ is_mock: current.length === 0 }];
