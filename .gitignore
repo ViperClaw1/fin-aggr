@@ -72,7 +72,6 @@ bash.exe.stackdump
 
 # agents
 .agents/
-.claude/
 .cursor/
 AGENTS.md
 CLAUDE.md
