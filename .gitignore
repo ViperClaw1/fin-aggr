@@ -72,9 +72,9 @@ bash.exe.stackdump
 
 # agents
 .agents/
-.cursor/
 AGENTS.md
 CLAUDE.md
+.cursorignore
 
 # Claude Code: personal and transient state
 .claude/settings.local.json
