@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createScrapeSession } from '../session';
 import { disclosure } from '../test-pdf';
 import { approvedBankRows } from './approved';
-import { readTableConfig, type HtmlTableConfig } from './config';
+import { readConfig, type HtmlTableConfig } from './config';
 import { SALLIE_CONFIG } from './configs';
 import { readNightlyPdf, type StoredPdf } from './pdf-night';
 import { runBankPage, type BankPorts } from './run';
@@ -108,7 +108,7 @@ function bankPorts(previous: readonly Product[] = []) {
       Promise.resolve({ confirmed: true, verifiedAt: '2026-11-10', by: 'human' as const }),
     previous: () => Promise.resolve(previous),
     confirmedIds: () =>
-      Promise.resolve(readTableConfig(CONFIG, PAGE, PDF_LINES.join(' ')).products.map((p) => p.id)),
+      Promise.resolve(readConfig(CONFIG, PAGE, PDF_LINES.join(' ')).products.map((p) => p.id)),
     saveSnapshot: () => Promise.resolve(9),
     commit: (input) => {
       state.published = input.publish;
@@ -150,7 +150,7 @@ async function night(input: {
     request: { sourceId, url: CONFIG.url, timeZone: CONFIG.timeZone, excluded: false },
     institutionId: CONFIG.institutionId,
     retrievedDay: input.at.slice(0, 10),
-    read: (html, pdf) => readTableConfig(CONFIG, html, pdf),
+    read: (html, pdf) => readConfig(CONFIG, html, pdf),
     pdf: () =>
       readNightlyPdf({
         client,
@@ -176,7 +176,7 @@ const penalties = (rows: readonly Product[] | null): number[] =>
 describe('approving a bank whose facts are in its PDF (ADR-028)', () => {
   it('reads the listed products from the page snapshot and the PDF text together', () => {
     const config = { ...CONFIG, institutionId: 'fdic:99001' };
-    const ids = readTableConfig(config, PAGE, PDF_LINES.join(' ')).products.map((p) => p.id);
+    const ids = readConfig(config, PAGE, PDF_LINES.join(' ')).products.map((p) => p.id);
     const approved = approvedBankRows({
       sourceId: 'bank:fdic:99001',
       reason: ids.map((id) => `${id}: first_connection`).join('; '),

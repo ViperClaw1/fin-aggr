@@ -22,7 +22,7 @@ import { AMEX_ORIGIN, AMEX_REFERER } from '../../banks/amex-fetch';
 import { runBankPage, type BankPorts } from './run';
 import { allyAdapter, readAlly } from './57803';
 import { readAmex, amexAdapter } from './27471';
-import { readTableConfig, type HtmlTableConfig } from './config';
+import { readConfig, type AdapterConfig } from './config';
 import { CONFIG_BANKS } from './configs';
 
 interface BankSpec {
@@ -183,7 +183,7 @@ export function registerPilotBanks(): void {
  * Banks read by configuration: the repository list and, before a bank-rates run, the active
  * `adapter_configs` rows. A bank the repository already reads keeps its repository config.
  */
-export function registerConfigBanks(configs: readonly HtmlTableConfig[]): void {
+export function registerConfigBanks(configs: readonly AdapterConfig[]): void {
   const repository = new Set(CONFIG_BANKS.map((config) => config.institutionId));
   for (const config of configs) {
     if (configs !== CONFIG_BANKS && repository.has(config.institutionId)) continue;
@@ -200,7 +200,7 @@ export function registerConfigBanks(configs: readonly HtmlTableConfig[]): void {
           timeZone: config.timeZone,
           ...(config.pdf === undefined ? {} : { pdfUrl: config.pdf.url }),
         },
-        (html, pdf) => readTableConfig(config, html, pdf),
+        (html, pdf) => readConfig(config, html, pdf),
       ),
     );
   }

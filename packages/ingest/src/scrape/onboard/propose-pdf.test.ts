@@ -49,6 +49,8 @@ const PAGE_ANSWER = {
   reason: '',
   pdfUrl: '/docs/cd-disclosure.pdf',
   config: {
+    kind: 'html_table',
+    ld: { items: '', term: '', termPattern: '', apy: '', filterPath: '', filterPattern: '' },
     category: 'cd',
     name: '{term}-month CD',
     caption: 'CD rates',

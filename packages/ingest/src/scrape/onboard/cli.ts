@@ -15,7 +15,7 @@ import {
 } from '../../postgres/adapter-configs';
 import { upsertBankSources } from '../../postgres/banks';
 import { previousNationalRates } from '../../postgres/national';
-import { readTableConfig } from '../banks/config';
+import { readConfig } from '../banks/config';
 import { saveInstitutionSnapshot } from '../../postgres/ports';
 import { savePdfSnapshot } from '../../postgres/pdf-snapshots';
 import { scrapeFetch } from '../http';
@@ -165,7 +165,7 @@ export async function storeProposal(
           await previousNationalRates(sql),
         );
   const proposal = { ...input.proposal, failures: [...input.proposal.failures, ...outliers] };
-  const template = await institutionTemplate(sql, institutionId);
+  const template = await institutionTemplate(sql, institutionId, input.proposal.config?.kind);
   const holds = publicationHolds({
     failures: proposal.failures,
     ...(await templateState(sql, template)),
@@ -187,7 +187,7 @@ export async function storeProposal(
     return `review=${String(queued.queueId)} template=${template}`;
   }
   const pdf = proposal.pdf?.text ?? null;
-  const productIds = readTableConfig(proposal.config, input.html, pdf).products.map((p) => p.id);
+  const productIds = readConfig(proposal.config, input.html, pdf).products.map((p) => p.id);
   const decidedAt = now();
   await withTransaction(sql, async (tx) => {
     await activateProposal(tx, { id, login: AUTOMATED, decidedAt });

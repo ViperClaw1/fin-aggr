@@ -1,5 +1,5 @@
 import type { Sql } from '../decisions';
-import { asHtmlTableConfig, type HtmlTableConfig } from '../scrape/banks/config';
+import { asAdapterConfig, type AdapterConfig } from '../scrape/banks/config';
 import { templateOf } from '../scrape/onboard/policy';
 import type { Proposal } from '../scrape/onboard/propose';
 import { integerId } from './id';
@@ -20,14 +20,18 @@ export function proposalIdOf(reason: string): number | null {
 export const AUTOMATED = 'automated_check';
 
 /** Template of an institution from its latest survey row (ADR-026 platform fingerprint). */
-export async function institutionTemplate(sql: Sql, institutionId: string): Promise<string> {
+export async function institutionTemplate(
+  sql: Sql,
+  institutionId: string,
+  kind: AdapterConfig['kind'] = 'html_table',
+): Promise<string> {
   const found = await sql.query(
     `select generator from survey_results where institution_id = $1
      order by surveyed_at desc limit 1`,
     [institutionId],
   );
   const generator = found.rows[0]?.['generator'];
-  return templateOf('html_table', typeof generator === 'string' ? generator : null);
+  return templateOf(kind, typeof generator === 'string' ? generator : null);
 }
 
 /** Institutions of this template whose config a person approved, and whether it is stopped. */
@@ -136,7 +140,7 @@ export async function insertProposal(
   const result = await sql.query(
     `insert into adapter_configs (institution_id, kind, config, snapshot_id, model,
        prompt_version, input_tokens, output_tokens, failures, template, pdf_snapshot_id)
-     values ($1, 'html_table', $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+     values ($1, $11, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
     [
       input.institutionId,
       JSON.stringify(proposal.config ?? {}),
@@ -148,6 +152,7 @@ export async function insertProposal(
       proposal.failures,
       input.template,
       input.pdfSnapshotId,
+      proposal.config?.kind ?? 'html_table',
     ],
   );
   return integerId(result.rows[0]?.['id']);
@@ -167,7 +172,7 @@ export async function activateProposal(
   );
   const row = found.rows[0];
   if (row === undefined) throw new Error(`adapter proposal ${String(input.id)} is not open`);
-  const config = asHtmlTableConfig(row['config']);
+  const config = asAdapterConfig(row['config']);
   await tx.query(
     `update adapter_configs set status = 'retired', decided_at = $2, decided_by = $3
      where institution_id = $1 and status = 'active'`,
@@ -184,13 +189,13 @@ export async function activateProposal(
 export async function activeConfigs(
   sql: Sql,
   log: (line: string) => void,
-): Promise<HtmlTableConfig[]> {
+): Promise<AdapterConfig[]> {
   const result = await sql.query(
     `select id, config from adapter_configs where status = 'active' order by institution_id`,
   );
   return result.rows.flatMap((row) => {
     try {
-      return [asHtmlTableConfig(row['config'])];
+      return [asAdapterConfig(row['config'])];
     } catch {
       log(`adapter_config ${String(row['id'])} invalid; skipped`);
       return [];

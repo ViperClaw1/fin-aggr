@@ -11,7 +11,7 @@ import { extractAllyRates } from './57803';
 import { amexAdapter, readAmex } from './27471';
 import { PILOT_IDS } from './pilot';
 import { rateIsStale, readBankPage, reviewBankProducts } from './review';
-import { extractTableOffers, readTableConfig } from './config';
+import { extractOffers, readConfig } from './config';
 import { SALLIE_CONFIG } from './configs';
 import { UNSTATED_ELIGIBILITY } from './normalize';
 
@@ -30,7 +30,7 @@ const ALLY = `
   <p>Early withdrawal penalty will apply</p>
 </section>`;
 
-const sallie = (html: string) => extractTableOffers(SALLIE_CONFIG, html);
+const sallie = (html: string) => extractOffers(SALLIE_CONFIG, html);
 
 const SALLIE_FACTS = `
 <p>The minimum deposit and balance is $2,500, and your returns are guaranteed.</p>
@@ -100,7 +100,7 @@ describe('pilot bank pages', () => {
   });
 
   it('labels Sallie Mae CDs personal only when the page says so', () => {
-    const label = (html: string) => readTableConfig(SALLIE_CONFIG, html).products[0]?.eligibility;
+    const label = (html: string) => readConfig(SALLIE_CONFIG, html).products[0]?.eligibility;
     expect(label(SALLIE)).toMatchObject({ label: 'Personal accounts only' });
     expect(label(SALLIE.replace('personal accounts only', 'all accounts'))).toEqual(
       UNSTATED_ELIGIBILITY,

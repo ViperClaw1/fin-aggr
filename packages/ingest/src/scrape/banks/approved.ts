@@ -2,7 +2,7 @@ import type { Product } from '@fa/contracts';
 import { reviewedProductIds } from '../../postgres/bank-products';
 import { allyAdapter, readAlly } from './57803';
 import { amexAdapter, readAmex } from './27471';
-import { readTableConfig, type HtmlTableConfig } from './config';
+import { readConfig, type AdapterConfig } from './config';
 import { CONFIG_BANKS } from './configs';
 import { verifiedBy, type BankExtract } from './normalize';
 
@@ -16,19 +16,19 @@ const READERS = new Map<string, BankReader>([
   [amexAdapter.sourceId, { institutionId: amexAdapter.institutionId, read: readAmex }],
   ...CONFIG_BANKS.map((config): [string, BankReader] => [
     `bank:${config.institutionId}`,
-    { institutionId: config.institutionId, read: (t, _, pdf) => readTableConfig(config, t, pdf) },
+    { institutionId: config.institutionId, read: (t, _, pdf) => readConfig(config, t, pdf) },
   ]),
 ]);
 
 /** Code and repository configs first, then an active `adapter_configs` row (plan 8.6). */
-function bankReader(sourceId: string, active: readonly HtmlTableConfig[]): BankReader {
+function bankReader(sourceId: string, active: readonly AdapterConfig[]): BankReader {
   const reader = READERS.get(sourceId);
   if (reader !== undefined) return reader;
   const config = active.find((row) => `bank:${row.institutionId}` === sourceId);
   if (config === undefined) throw new Error(`no bank adapter for ${sourceId}`);
   return {
     institutionId: config.institutionId,
-    read: (t, _, pdf) => readTableConfig(config, t, pdf),
+    read: (t, _, pdf) => readConfig(config, t, pdf),
   };
 }
 
@@ -45,7 +45,7 @@ export function approvedBankRows(input: {
   pdf: string | null;
   retrievedDay: string;
   bankVerifiedAt: string;
-  activeConfigs: readonly HtmlTableConfig[];
+  activeConfigs: readonly AdapterConfig[];
 }): { institutionId: string; rows: Product[]; snapshotIds: string[] } {
   const reader = bankReader(input.sourceId, input.activeConfigs);
   const ids = new Set(reviewedProductIds(input.sourceId, input.reason));

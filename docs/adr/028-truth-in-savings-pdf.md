@@ -29,6 +29,9 @@ A product needs, per term, an early withdrawal penalty in days, a minimum openin
 - New review reasons: `pdf_differs_from_page:<fact>`, and the existing quote checks on PDF quotes.
 - `bank-pdf-hashes` becomes ready when the nightly run stores PDF hashes.
 
+## `ld_json` (2026-11-29)
+The `pdf` block and check 6 are shared by every config kind. An `ld_json` config (plan 8.5) reads the offers from the page's JSON-LD and takes the same page and PDF facts, so EverBank and Bread can carry their penalty and compounding from the PDF.
+
 ## Nightly path (2026-11-29)
 - `bank-rates` fetches `pdf.url` after the page, in the same session. The request carries the `ETag` / `Last-Modified` of the bank's last PDF snapshot (`raw_snapshots.etag`, `last_modified`, migration `20261129120000_snapshot_validators.sql`); `304` reads the text from that snapshot.
 - A new hash is a `.pdf` snapshot in `raw`; the same hash stores nothing.

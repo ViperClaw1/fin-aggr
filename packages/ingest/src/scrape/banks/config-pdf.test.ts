@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asHtmlTableConfig, pdfMismatches, readTableConfig, type HtmlTableConfig } from './config';
+import { asAdapterConfig, pdfMismatches, readConfig, type HtmlTableConfig } from './config';
 import { SALLIE_CONFIG } from './configs';
 
 /** A rate page that states rates, date and minimum, but no penalty and no compounding. */
@@ -39,7 +39,7 @@ const WITH_PDF: HtmlTableConfig = {
 };
 
 const penaltyDays = (pdf: string | null): number[] =>
-  readTableConfig(WITH_PDF, PAGE, pdf).products.map((p) => {
+  readConfig(WITH_PDF, PAGE, pdf).products.map((p) => {
     const rule = p.earlyWithdrawal.value;
     return rule.kind === 'days_of_interest' ? rule.days : -1;
   });
@@ -47,7 +47,7 @@ const penaltyDays = (pdf: string | null): number[] =>
 describe('html_table with a Truth in Savings PDF (ADR-028)', () => {
   it('takes the facts the page lacks from the PDF', () => {
     expect(penaltyDays(PDF)).toEqual([90, 180]);
-    expect(readTableConfig(WITH_PDF, PAGE, PDF).products[0]?.compounding).toBe('daily');
+    expect(readConfig(WITH_PDF, PAGE, PDF).products[0]?.compounding).toBe('daily');
   });
 
   it('reads nothing when the PDF text is missing or a PDF pattern does not match', () => {
@@ -63,9 +63,9 @@ describe('html_table with a Truth in Savings PDF (ADR-028)', () => {
   });
 
   it('accepts a config whose facts come from either source and rejects one missing a fact', () => {
-    expect(asHtmlTableConfig(WITH_PDF)).toBe(WITH_PDF);
-    expect(() => asHtmlTableConfig({ ...SALLIE_CONFIG, page })).toThrow('adapter_config_invalid');
+    expect(asAdapterConfig(WITH_PDF)).toBe(WITH_PDF);
+    expect(() => asAdapterConfig({ ...SALLIE_CONFIG, page })).toThrow('adapter_config_invalid');
     const http = { ...WITH_PDF, pdf: { ...WITH_PDF.pdf, url: 'http://x.example/a.pdf' } };
-    expect(() => asHtmlTableConfig(http)).toThrow('adapter_config_invalid');
+    expect(() => asAdapterConfig(http)).toThrow('adapter_config_invalid');
   });
 });

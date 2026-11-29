@@ -1,21 +1,27 @@
 import { rateFromPercent } from '@fa/contracts';
 import * as cheerio from 'cheerio';
-import { pdfMismatches, readTableConfig, type HtmlTableConfig } from '../banks/config';
+import {
+  configText,
+  pdfMismatches,
+  readConfig,
+  type AdapterConfig,
+  type HtmlTableConfig,
+  type LdJsonConfig,
+} from '../banks/config';
+import { ldJsonTexts } from '../banks/ld-json';
 import { apyRateFailures } from './checks';
-import { answerOf, askModel, flatText, int, obj, str, usageOf, type Create } from './model';
+import { answerOf, askModel, usageOf, type Create } from './model';
+import { PROMPT_VERSION, RECHECK_SCHEMA, RECHECK_SYSTEM, SCHEMA, SYSTEM } from './prompts';
 import { proposePdf, type PdfAnswer } from './pdf-propose';
 
 export { ONBOARD_MODEL } from './model';
 
 /**
  * Plan 8.6 (ADR-026, ADR-027, ADR-028): the model reads one stored snapshot and proposes an
- * `html_table` config plus the products it sees, each value with a verbatim quote. Facts the page
+ * `html_table` or `ld_json` config plus the products it sees, each value with a verbatim quote. Facts the page
  * lacks may come from the bank's Truth in Savings PDF, linked from the page. Nothing here
  * publishes: the result is a proposal with the outcome of the checks, for the review queue.
  */
-
-/** Bump when a prompt or a schema changes; it is stored on every proposal. */
-const PROMPT_VERSION = 'onboard-html-table-3+recheck-3+pdf-1';
 
 export interface ProposedProduct {
   termMonths: number;
@@ -43,10 +49,17 @@ interface ModelAnswer {
   supported: boolean;
   reason: string;
   pdfUrl: string;
-  config: Omit<
-    HtmlTableConfig,
-    'kind' | 'institutionId' | 'bankName' | 'url' | 'timeZone' | 'page' | 'pdf'
-  > & {
+  /** Both readers' fields; the ones of the other kind are empty. */
+  config: Pick<HtmlTableConfig, 'category' | 'name' | 'caption' | 'columns' | 'apy'> & {
+    kind: AdapterConfig['kind'];
+    ld: {
+      items: string;
+      term: string;
+      termPattern: string;
+      apy: string;
+      filterPath: string;
+      filterPattern: string;
+    };
     page: PagePatterns;
   };
   products: ProposedProduct[];
@@ -64,7 +77,7 @@ export type PdfFetch = (url: string) => Promise<FetchedPdf | { failure: string }
 export interface Proposal {
   model: string;
   promptVersion: string;
-  config: HtmlTableConfig | null;
+  config: AdapterConfig | null;
   products: ProposedProduct[];
   /** Empty when every check passes. Otherwise the review reasons. */
   failures: string[];
@@ -78,74 +91,6 @@ export interface Bank {
   url: string;
   timeZone: string;
 }
-
-const PRODUCT = obj({
-  termMonths: int,
-  apyPercent: str,
-  apyQuote: str,
-  ratePercent: str,
-  rateQuote: str,
-  penaltyDays: int,
-  penaltyQuote: str,
-  minDollars: str,
-  minQuote: str,
-});
-
-const SCHEMA = obj({
-  supported: { type: 'boolean' },
-  reason: str,
-  pdfUrl: str,
-  config: obj({
-    category: { type: 'string', enum: ['cd', 'savings'] },
-    name: str,
-    caption: str,
-    columns: obj({ term: int, apy: int }),
-    apy: str,
-    page: obj({
-      asOf: str,
-      minDollars: str,
-      compounding: {
-        anyOf: [
-          obj({ pattern: str, value: { type: 'string', enum: ['daily', 'monthly'] } }),
-          { type: 'null' },
-        ],
-      },
-      penalties: {
-        type: 'array',
-        items: obj({ maxTermMonths: { anyOf: [int, { type: 'null' }] }, pattern: str }),
-      },
-    }),
-  }),
-  products: { type: 'array', items: PRODUCT },
-});
-
-const SYSTEM = `You onboard a US bank's public CD rate page for a rate comparison site.
-You receive the page as cleaned HTML, links kept. Propose a configuration that a deterministic reader will run every night, and list the CD products you read yourself.
-
-The reader works like this:
-- It takes every <table> whose <caption> text contains config.caption, and every <tr> in it.
-- In each row, cell config.columns.term (0-based, th and td alike) holds the term ("12 months"), and cell config.columns.apy holds the APY; config.apy is a JavaScript regular expression source whose group 1 is the APY percent ("4.60").
-- Page facts are regular expressions run, case-insensitive, on the page text with whitespace collapsed to single spaces: page.asOf (groups 1-3: month, day, year of the rate date), page.minDollars (group 1: whole dollars, commas allowed), page.compounding.pattern (must match; value is daily or monthly), page.penalties (each pattern's group 1 is the day count; the first band whose maxTermMonths is null or >= the term applies).
-- config.name is the product name; {term} is replaced by the term in months.
-
-Rules:
-- Every value must come from the page. Each quote must be copied exactly, character for character, from the page text with whitespace collapsed. Never estimate, round or infer a number.
-- ratePercent is the interest rate (not the APY) the page states for that term, as written ("4.50"), with its quote in rateQuote. If the page states no interest rate for the term, both are empty strings.
-- If the page states no minimum deposit, page.minDollars and every product's minDollars and minQuote are empty strings. If it states no compounding sentence, page.compounding is null. If it states no day-count penalty, page.penalties is empty and every product's penaltyDays is 0 with an empty penaltyQuote.
-- pdfUrl is the href of the page's link to the bank's Truth in Savings or account disclosure PDF for CDs, as written on the page, or an empty string if there is none. Never build or guess a URL.
-- If the page has no rate table with a caption or no stated rate date, set supported to false and say which in reason. Still fill the other fields with empty strings, zeros, nulls and empty arrays.
-- List products in table order.`;
-
-/** ADR-026 check 4 asks for a different prompt: products only, no reader to configure. */
-const RECHECK_SYSTEM = `You read a US bank's public CD rate page for a rate comparison site.
-List every CD product the page states, in the order the page lists them: term in months, APY percent as written ("4.60"), the interest rate (not the APY) as written ("4.50") or an empty string with an empty quote when the page states none for the term, early withdrawal penalty in days of interest for that term (0 with an empty quote when the page states none), minimum opening deposit in whole dollars as written ("2,500", or an empty string with an empty quote when the page states none). Each quote is copied exactly, character for character, from the page text with whitespace collapsed. Never estimate, round or infer a number.
-If the page states no CD rates with a rate date, set supported to false, say why in reason, and return no products.`;
-
-const RECHECK_SCHEMA = obj({
-  supported: { type: 'boolean' },
-  reason: str,
-  products: { type: 'array', items: PRODUCT },
-});
 
 /** Scripts, styles and attributes other than links removed: what a reader of the page sees. */
 export function cleanHtml(html: string): string {
@@ -218,15 +163,15 @@ function quoteFailures(products: readonly ProposedProduct[], text: string): stri
 
 /** Checks 1–3 of ADR-026 and check 6 of ADR-028. Reasons are `<check>:<detail>`. */
 function checkProposal(
-  config: HtmlTableConfig,
+  config: AdapterConfig,
   products: readonly ProposedProduct[],
   html: string,
   pdf: { text: string; answer: PdfAnswer } | null,
 ): string[] {
-  const failures = quoteFailures(products, flatText(cheerio.load(html)('body').text()));
+  const failures = quoteFailures(products, configText(config, html));
   let read: string[];
   try {
-    read = readTableConfig(config, html, pdf?.text ?? null).products.map((row) => {
+    read = readConfig(config, html, pdf?.text ?? null).products.map((row) => {
       const penalty = row.earlyWithdrawal.value;
       const days = penalty.kind === 'days_of_interest' ? penalty.days : 0;
       return `${String(row.termMonths)}|${row.tiers[0]?.apy ?? ''}|${String(days)}|${String(row.minOpening)}`;
@@ -253,13 +198,31 @@ function sameProducts(
 }
 
 /** Facts of the page answer, the ones it states; the rest may come from the PDF. */
-function pageOf(page: PagePatterns): HtmlTableConfig['page'] {
+function pageOf(page: PagePatterns): AdapterConfig['page'] {
   return {
     asOf: page.asOf,
     ...(page.minDollars === '' ? {} : { minDollars: page.minDollars }),
     ...(page.compounding === null ? {} : { compounding: page.compounding }),
     ...(page.penalties.length === 0 ? {} : { penalties: page.penalties }),
   };
+}
+
+/** The model's answer as a config of the kind it chose; the other kind's fields are dropped. */
+function configOf(answer: ModelAnswer['config'], bank: Bank): AdapterConfig {
+  const { kind, ld, caption, columns, page, ...shared } = answer;
+  const base = { ...bank, ...shared, page: pageOf(page) };
+  if (kind === 'html_table') return { kind, ...base, caption, columns };
+  const filter =
+    ld.filterPath === '' ? {} : { filter: { path: ld.filterPath, pattern: ld.filterPattern } };
+  const term = ld.termPattern === '' ? {} : { termPattern: ld.termPattern };
+  const reader: LdJsonConfig['ld'] = {
+    items: ld.items,
+    term: ld.term,
+    ...term,
+    apy: ld.apy,
+    ...filter,
+  };
+  return { kind, ...base, ld: reader };
 }
 
 export async function proposeAdapter(input: {
@@ -269,7 +232,9 @@ export async function proposeAdapter(input: {
   /** Reads the linked PDF through the scrape session; absent, a PDF link is not followed. */
   fetchPdf?: PdfFetch;
 }): Promise<Proposal> {
-  const content = `Bank: ${input.bank.bankName}\nURL: ${input.bank.url}\n\n${cleanHtml(input.html)}`;
+  const ld = ldJsonTexts(input.html);
+  const blocks = ld.length === 0 ? '' : `\n\nJSON-LD:\n${ld.join('\n')}`;
+  const content = `Bank: ${input.bank.bankName}\nURL: ${input.bank.url}\n\n${cleanHtml(input.html)}${blocks}`;
   const messages = await Promise.all([
     askModel(input.create, { system: SYSTEM, schema: SCHEMA, content }),
     askModel(input.create, { system: RECHECK_SYSTEM, schema: RECHECK_SCHEMA, content }),
@@ -286,16 +251,10 @@ export async function proposeAdapter(input: {
     const failures = [`unsupported:${answer.reason.slice(0, 200)}`];
     return { ...base, config: null, failures, usage: usageOf(messages), pdf: null };
   }
-  const { page, ...body } = answer.config;
-  const pageConfig: HtmlTableConfig = {
-    kind: 'html_table',
-    ...input.bank,
-    ...body,
-    page: pageOf(page),
-  };
+  const pageConfig = configOf(answer.config, input.bank);
   const pdf = await readPdf(input, answer.pdfUrl);
   if (pdf.messages !== undefined) messages.push(...pdf.messages);
-  const config: HtmlTableConfig =
+  const config: AdapterConfig =
     pdf.found === null ? pageConfig : { ...pageConfig, pdf: pdf.found.block };
   return {
     ...base,
@@ -319,7 +278,7 @@ async function readPdf(
   href: string,
 ): Promise<{
   found: {
-    block: NonNullable<HtmlTableConfig['pdf']>;
+    block: NonNullable<AdapterConfig['pdf']>;
     answer: PdfAnswer;
     text: string;
     fetched: FetchedPdf;

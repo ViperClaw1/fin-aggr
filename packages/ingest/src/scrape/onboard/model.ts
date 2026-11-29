@@ -54,8 +54,3 @@ export function usageOf(messages: readonly Message[]): {
     outputTokens: messages.reduce((sum, m) => sum + m.usage.output_tokens, 0),
   };
 }
-
-/** Whitespace collapsed, as every pattern and quote is matched (`html_table`, ADR-028). */
-export function flatText(text: string): string {
-  return text.replaceAll(' ', ' ').replace(/\s+/g, ' ').trim();
-}

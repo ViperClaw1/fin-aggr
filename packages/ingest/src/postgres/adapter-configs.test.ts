@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { approveRow, type CliDeps } from '../approve';
 import { commandOf } from '../args';
 import type { Sql } from '../decisions';
-import { asHtmlTableConfig } from '../scrape/banks/config';
+import { asAdapterConfig } from '../scrape/banks/config';
 import { SALLIE_CONFIG } from '../scrape/banks/configs';
 import { activeConfigs, proposalIdOf, proposalReason } from './adapter-configs';
 
@@ -85,11 +85,9 @@ describe('adapter configs', () => {
   });
 
   it('accepts the Sallie Mae config and refuses one with a broken pattern', () => {
-    expect(asHtmlTableConfig(SALLIE_CONFIG)).toBe(SALLIE_CONFIG);
-    expect(() => asHtmlTableConfig({ ...SALLIE_CONFIG, apy: '(' })).toThrow(
-      'adapter_config_invalid',
-    );
-    expect(() => asHtmlTableConfig({ ...SALLIE_CONFIG, url: 'http://x.com' })).toThrow();
+    expect(asAdapterConfig(SALLIE_CONFIG)).toBe(SALLIE_CONFIG);
+    expect(() => asAdapterConfig({ ...SALLIE_CONFIG, apy: '(' })).toThrow('adapter_config_invalid');
+    expect(() => asAdapterConfig({ ...SALLIE_CONFIG, url: 'http://x.com' })).toThrow();
   });
 
   it('skips an invalid stored config instead of running it', async () => {

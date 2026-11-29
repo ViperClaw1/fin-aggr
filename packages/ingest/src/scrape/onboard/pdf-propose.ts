@@ -1,4 +1,4 @@
-import type { HtmlTableConfig } from '../banks/config';
+import type { AdapterConfig } from '../banks/config';
 import { answerOf, askModel, int, obj, str, type Create, type Message } from './model';
 
 /**
@@ -6,7 +6,7 @@ import { answerOf, askModel, int, obj, str, type Create, type Message } from './
  * nightly reader runs on it, each with a verbatim quote. ADR-026 checks 1–4 run on the PDF text.
  */
 
-type PdfBlock = NonNullable<HtmlTableConfig['pdf']>;
+type PdfBlock = NonNullable<AdapterConfig['pdf']>;
 
 export interface PdfAnswer {
   minDollars: { pattern: string; value: string; quote: string } | null;

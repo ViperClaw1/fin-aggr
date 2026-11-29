@@ -23,7 +23,8 @@ const bank = {
 };
 
 const { category, name, caption, columns, apy, page } = SALLIE_CONFIG;
-const configBody = { category, name, caption, columns, apy, page };
+const NO_LD = { items: '', term: '', termPattern: '', apy: '', filterPath: '', filterPattern: '' };
+const configBody = { kind: 'html_table', ld: NO_LD, category, name, caption, columns, apy, page };
 
 const PRODUCTS: ProposedProduct[] = [
   {
