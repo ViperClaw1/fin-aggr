@@ -67,6 +67,16 @@ packages/ingest/pages/
 supabase/.branches
 supabase/.temp
 
+# temp files
+bash.exe.stackdump
+
+# agents
+.agents/
+.claude/
+.cursor/
+AGENTS.md
+CLAUDE.md
+
 # Claude Code: personal and transient state
 .claude/settings.local.json
 CLAUDE.local.md
