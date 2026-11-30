@@ -21,7 +21,9 @@ export async function uploadRaw(
       contentType: path.endsWith('.pdf') ? 'application/pdf' : 'application/json',
       upsert: true,
     });
-  if (uploaded.error !== null) throw new Error('raw snapshot upload failed');
+  if (uploaded.error !== null) {
+    throw new Error(`raw snapshot upload failed: ${uploaded.error.message}`);
+  }
 }
 
 export async function downloadRawSnapshot(
