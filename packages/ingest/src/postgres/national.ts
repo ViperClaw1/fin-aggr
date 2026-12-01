@@ -2,7 +2,7 @@ import { isRate } from '@fa/contracts';
 import { enqueueReview, withTransaction, type Sql } from '../decisions';
 import { isNationalSeriesId, NATIONAL_SERIES, type NationalRate } from '../fred/national';
 import { integerId } from './id';
-import { previousUnlessMock } from './previous';
+import { lockDomain, previousUnlessMock } from './previous';
 
 const SOURCE_ID = 'fdic-national-rates';
 
@@ -94,6 +94,7 @@ async function publishRates(
   if (date === undefined || rows.some((row) => row.date !== date)) {
     throw new Error('national rates date');
   }
+  await lockDomain(sql, 'national_rates');
   const versionId = await insertVersion(sql, date);
   await insertRates(sql, versionId, rows);
   await sql.query(`select publish_domain('national_rates', $1)`, [versionId]);

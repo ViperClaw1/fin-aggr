@@ -4,6 +4,7 @@ import type { TreasuryOffer } from '../treasury/offers';
 import { treasuryProducts, type Confirmation } from '../treasury/product';
 import { insertProduct } from './bank-products';
 import { integerId } from './id';
+import { lockDomain } from './previous';
 
 const SOURCE_ID = 'treasurydirect';
 
@@ -65,6 +66,7 @@ async function publishTreasury(
   retrievedAt: IsoDateTime,
 ): Promise<number> {
   const asOf = IsoDate.parse(retrievedAt.slice(0, 10));
+  await lockDomain(sql, 'treasury');
   // throws when a confirmation is missing: the transaction rolls back, the previous version stays
   const products = treasuryProducts(offers, await readConfirmations(sql), retrievedAt, asOf);
   const version = await sql.query(

@@ -4,7 +4,7 @@ import { enqueueReview, withTransaction, type Sql } from '../decisions';
 import type { CallReport } from '../fdic/financials';
 import { type CohortPrefix, otherCohort } from './cohort';
 import { integerId } from './id';
-import { previousUnlessMock } from './previous';
+import { lockDomain, previousUnlessMock } from './previous';
 
 const SOURCE_ID = 'fdic-financials';
 
@@ -133,6 +133,7 @@ export async function replaceCohortFinancials(
   if (quarter === undefined || rows.some((row) => row.report.asOf !== quarter)) {
     throw new CodedError('mixed_quarter');
   }
+  await lockDomain(sql, 'bank_metrics');
   const current = await previousUnlessMock(sql, 'bank_metrics', (db) => readFinancials(db));
   const kept = otherCohort(current, (row) => row.report.institutionId, prefix);
   const versionId = await insertVersion(sql, runDay(input.asOf));

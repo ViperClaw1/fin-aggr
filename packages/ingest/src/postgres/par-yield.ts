@@ -2,7 +2,7 @@ import { isRate } from '@fa/contracts';
 import { enqueueReview, withTransaction, type Sql } from '../decisions';
 import { PAR_TENORS, type ParTenor, type ParYieldPoint } from '../treasury/par-yield';
 import { integerId } from './id';
-import { previousUnlessMock } from './previous';
+import { lockDomain, previousUnlessMock } from './previous';
 
 const SOURCE_ID = 'treasury-par-yield';
 
@@ -98,6 +98,7 @@ async function publishParYields(
   rows: readonly ParYieldPoint[] | null,
 ): Promise<number | null> {
   if (rows === null || rows.length === 0) return null;
+  await lockDomain(sql, 'par_yields');
   const versionId = await insertVersion(sql, newestCurveDate(rows));
   await insertParYields(sql, versionId, rows);
   await sql.query(`select publish_domain('par_yields', $1)`, [versionId]);

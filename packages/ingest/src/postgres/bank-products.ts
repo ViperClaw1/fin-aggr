@@ -2,7 +2,7 @@ import { centsFromInteger, Product, type Product as ProductRow } from '@fa/contr
 import { enqueueReview, supersedeOpenReviews, withTransaction, type Sql } from '../decisions';
 import type { BankConfirmation } from '../scrape/banks/normalize';
 import { integerId } from './id';
-import { previousUnlessMock } from './previous';
+import { lockDomain, previousUnlessMock } from './previous';
 
 const DOMAIN = 'bank_products';
 
@@ -272,6 +272,7 @@ async function publishRows(
     .sort()
     .at(-1);
   if (asOf === undefined) throw new Error('bank publish is empty');
+  await lockDomain(sql, DOMAIN);
   const versionId = await insertVersion(sql, asOf);
   await copyKept(sql, versionId, institutionId, heldIds);
   for (const row of rows) await insertProduct(sql, versionId, row);
@@ -292,6 +293,7 @@ export async function publishApprovedBankRows(
   input: { sourceId: string; institutionId: string; rows: readonly ProductRow[] },
   snapshotIds: readonly string[],
 ): Promise<number | null> {
+  await lockDomain(tx, DOMAIN);
   const current = await previousBankProducts(tx, input.institutionId);
   const currentIds = new Set(current.map((row) => row.id));
   const rows = input.rows.filter((row) => !currentIds.has(row.id));

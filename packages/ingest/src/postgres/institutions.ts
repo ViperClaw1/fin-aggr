@@ -2,7 +2,7 @@ import { Institution, type Institution as InstitutionRow } from '@fa/contracts';
 import { enqueueReview, withTransaction, type Sql } from '../decisions';
 import { type CohortPrefix, otherCohort } from './cohort';
 import { integerId } from './id';
-import { previousUnlessMock } from './previous';
+import { lockDomain, previousUnlessMock } from './previous';
 
 const SOURCE_ID = 'fdic-institutions';
 
@@ -171,6 +171,7 @@ export async function replaceCohortInstitutions(
 ): Promise<number | null> {
   const { rows, asOf, prefix } = input;
   if (rows === null || rows.length === 0) return null;
+  await lockDomain(sql, 'institutions');
   const current = await previousUnlessMock(sql, 'institutions', (db) => readInstitutions(db));
   const kept = otherCohort(current, (row) => row.id, prefix);
   const versionId = await insertVersion(sql, asOf);

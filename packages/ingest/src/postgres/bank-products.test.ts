@@ -51,6 +51,21 @@ describe('bank product publish', () => {
     expect(texts.at(-1)).toContain('commit');
   });
 
+  it('takes the domain lock before it creates a version or copies other banks', async () => {
+    const { sql, texts } = memorySql();
+    await commitBankProducts(sql, {
+      institutionId: 'fdic:57803',
+      publish: [product],
+      heldIds: [],
+      queue: null,
+    });
+    const lock = texts.findIndex((text) => text.includes('pg_advisory_xact_lock'));
+    expect(lock).toBeGreaterThan(texts.indexOf('begin'));
+    expect(lock).toBeLessThan(
+      texts.findIndex((text) => text.includes('insert into dataset_versions')),
+    );
+  });
+
   it('queues the first connection without a new version', async () => {
     const { sql, texts } = memorySql();
     const result = await commitBankProducts(sql, {
@@ -130,8 +145,12 @@ describe('approved bank publish', () => {
 
   it('drops a current row the approved snapshot no longer lists', async () => {
     let copied: unknown;
+    let lockedBeforeRead = false;
+    let locked = false;
     const sql: Sql = {
       query: (text, params) => {
+        if (text.includes('pg_advisory_xact_lock')) locked = true;
+        if (text.includes('select is_mock')) lockedBeforeRead = locked;
         if (text.includes('select is_mock')) return Promise.resolve({ rows: [{ is_mock: false }] });
         if (text.includes('json_agg')) {
           return Promise.resolve({ rows: [dbRow('fdic-57803-old'), dbRow('fdic-57803-kept')] });
@@ -150,6 +169,7 @@ describe('approved bank publish', () => {
     );
     expect(versionId).toBe(17);
     expect(copied).toEqual(['fdic-57803-kept']);
+    expect(lockedBeforeRead).toBe(true);
   });
 });
 

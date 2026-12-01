@@ -1,0 +1,50 @@
+// Parallel bank publishes on a live local database (`supabase start` + `pnpm db:seed --target local`).
+// Skips unless SUPABASE_DB_URL_LOCAL is set, so `pnpm test` stays offline. It writes versions,
+// so it refuses any host but loopback. Workflow `DB contract`, job `contract`.
+import type { Product } from '@fa/contracts';
+import { describe, expect, it } from 'vitest';
+import { withClient } from '../db';
+import { readAlly } from '../scrape/banks/57803';
+import { commitBankProducts } from './bank-products';
+
+const url = process.env['SUPABASE_DB_URL_LOCAL']?.trim() ?? '';
+const local = url !== '' && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname);
+
+const HTML = `<section><h3>Savings</h3><p>3.2% correct as of 11/12/26</p></section>`;
+const BANKS = ['fdic:900001', 'fdic:900002', 'fdic:900003', 'fdic:900004'];
+
+function productOf(institutionId: string): Product {
+  const ally = readAlly(HTML).products[0];
+  if (ally === undefined) throw new Error('fixture');
+  return { ...ally, id: `${institutionId.replace(':', '-')}-savings`, institutionId };
+}
+
+describe.skipIf(!local)('parallel bank_products publish', () => {
+  it('publishes every bank and keeps every bank in the current version', async () => {
+    const results = await Promise.allSettled(
+      BANKS.map((institutionId) =>
+        withClient(url, (sql) =>
+          commitBankProducts(sql, {
+            institutionId,
+            publish: [productOf(institutionId)],
+            heldIds: [],
+            queue: null,
+          }),
+        ),
+      ),
+    );
+    expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+
+    const current = await withClient(url, async (sql) => {
+      const { rows } = await sql.query(
+        `select distinct p.institution_id
+         from products p join dataset_versions v on v.id = p.version_id
+         where v.domain = 'bank_products' and v.is_current and p.institution_id = any($1::text[])
+         order by 1`,
+        [BANKS],
+      );
+      return rows.map((row) => String(row['institution_id']));
+    });
+    expect(current).toEqual(BANKS);
+  });
+});

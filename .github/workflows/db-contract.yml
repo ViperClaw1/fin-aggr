@@ -38,6 +38,11 @@ jobs:
         env:
           SUPABASE_URL: http://127.0.0.1:54321
           SUPABASE_ANON_KEY: ${{ steps.keys.outputs.anon }}
+      # Writes versions, so only against the local database; after the read-only contract tests.
+      - name: Parallel publish lock
+        run: pnpm vitest run packages/ingest/src/postgres/publish-lock.test.ts
+        env:
+          SUPABASE_DB_URL_LOCAL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
   # Plan B.7: the production e2e suite and Lighthouse with a profile on a `supabase` build, read
   # from `supabase start` with the fixture seed, so expectations from generateFixtures still hold.
