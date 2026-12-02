@@ -47,7 +47,7 @@ describe('nightly live shape', () => {
       if (url.includes('ecfr.gov')) {
         return Promise.resolve(new Response(read('ecfr/versions-330.json'), { status: 200 }));
       }
-      if (url.includes('daily-treasury-rates.csv')) {
+      if (url.includes('par-yield-curve-rates-')) {
         return Promise.resolve(
           new Response(read('treasury/par-yield.snapshot.csv'), { status: 200 }),
         );

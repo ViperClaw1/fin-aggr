@@ -6,9 +6,12 @@ import { type Source } from '../pipeline';
 import { rateMoveExceeds } from '../rate-move';
 import type { ValidationReport } from '../validate';
 
-/** Daily Treasury Par Yield Curve CSV. Read 2026-11-12 from the interest-rate data center. */
+/**
+ * Daily Treasury Par Yield Curve CSV, one file per year. Read 2026-12-02: the rebuilt TextView
+ * page loads this archive; the legacy `daily-treasury-rates.csv/<year>/all` export is 404.
+ */
 const FEED =
-  'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv';
+  'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives';
 
 /** Official pages name the project. This feed is not a bank scrape, so it has no mailbox. */
 export const PAR_YIELD_USER_AGENT = 'FA (+https://fin-aggr.vercel.app)';
@@ -51,10 +54,9 @@ export interface ParYieldRaw {
 
 const HEADER = ['Date', ...TENOR_COLUMNS.map((column) => column[0])];
 
-/** The live file uses an empty `page` parameter. The year is the year of `retrievedAt`. */
+/** The year is the year of `retrievedAt`. */
 export function parYieldUrl(year: number): string {
-  const y = String(year);
-  return `${FEED}/${y}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${y}&page&_format=csv`;
+  return `${FEED}/par-yield-curve-rates-${String(year)}.csv`;
 }
 
 function splitCsv(line: string): string[] {

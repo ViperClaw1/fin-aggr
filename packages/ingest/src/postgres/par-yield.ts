@@ -7,7 +7,7 @@ import { lockDomain, previousUnlessMock } from './previous';
 const SOURCE_ID = 'treasury-par-yield';
 
 const SOURCE_URL =
-  'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv';
+  'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives';
 
 export async function ensureParYieldSource(sql: Sql): Promise<void> {
   await sql.query(

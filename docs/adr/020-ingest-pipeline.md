@@ -186,9 +186,9 @@ Rev. Proc. 2025-32, Internal Revenue Bulletin 2025-45, page 695 (`https://www.ir
 
 Read from the [interest-rate data center](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) and the CSV it links for the current year:
 
-`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/<year>/all?type=daily_treasury_yield_curve&field_tdr_date_value=<year>&page&_format=csv`
+`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-<year>.csv`
 
-The empty `page` parameter is part of that URL. The header read on 2026-11-12 is `Date,"1 Mo","1.5 Month","2 Mo","3 Mo","4 Mo","6 Mo","1 Yr","2 Yr","3 Yr","5 Yr","7 Yr","10 Yr","20 Yr","30 Yr"`. These are Constant Maturity Treasury rates from the daily par curve. Bill bank-discount columns, coupon-equivalent columns, and the extrapolation factor are a different file and are not stored. The 23:30 UTC job is `ready`. A weekend or holiday returns the same file, the hash matches, and the run is `held` with `unchanged`. That is a success.
+Changed 2026-12-02. Treasury rebuilt the TextView page and the legacy export `daily-treasury-rates.csv/<year>/all?type=daily_treasury_yield_curve&…&_format=csv` returns 404. The page's JS still holds that legacy URL, but loads the yearly archive above. Header, date format and columns are unchanged. A 404 on this feed stays a red run: it is how a moved feed shows. The header read on 2026-11-12 is `Date,"1 Mo","1.5 Month","2 Mo","3 Mo","4 Mo","6 Mo","1 Yr","2 Yr","3 Yr","5 Yr","7 Yr","10 Yr","20 Yr","30 Yr"`. These are Constant Maturity Treasury rates from the daily par curve. Bill bank-discount columns, coupon-equivalent columns, and the extrapolation factor are a different file and are not stored. The 23:30 UTC job is `ready`. A weekend or holiday returns the same file, the hash matches, and the run is `held` with `unchanged`. That is a success.
 
 | CSV column | CMT maturity | Stored `tenor` |
 | --- | --- | --- |

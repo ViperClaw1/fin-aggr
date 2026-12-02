@@ -104,6 +104,12 @@ describe('Treasury par yield', () => {
     expect(later.body.retrievedAt).not.toBe(snapshot.body.retrievedAt);
   });
 
+  it('fetches the yearly archive CSV that replaced the legacy export', () => {
+    expect(parYieldUrl(2026)).toBe(
+      'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rate-archives/par-yield-curve-rates-2026.csv',
+    );
+  });
+
   it('accepts the recorded header from the nightly shape check', async () => {
     const line = await checkParYieldShape(() => Promise.resolve(new Response(recorded)));
     expect(line).toBe('treasury par yield shape ok');
